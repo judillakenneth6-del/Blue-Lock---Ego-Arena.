@@ -35,7 +35,6 @@ jobs:
         uses: android-actions/setup-android@v4
         with:
           accept-android-sdk-licenses: true
-          log-accepted-android-sdk-licenses: false
 
       - name: Extract game ZIP
         shell: bash
@@ -69,7 +68,12 @@ jobs:
           echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
           echo "Project directory: $APP_DIR"
 
-      - name: Install dependencies
+      - name: Fix esbuild dependency conflict
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          npm pkg set 'devDependencies.esbuild=^0.28.2'
+
+      - name: Install project dependencies
         working-directory: ${{ env.APP_DIR }}
         run: npm install
 
