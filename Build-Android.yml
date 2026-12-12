@@ -1,0 +1,119 @@
+
+name: Build EGO ARENA Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  build-android:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Locate and extract game ZIP
+        shell: bash
+        run: |
+          if [ -f "package.json" ]; then
+            echo "Game project already extracted."
+            echo "APP_DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          else
+            ZIP_FILE=$(find . -maxdepth 2 -type f -iname "*.zip" | head -n 1)
+
+            if [ -z "$ZIP_FILE" ]; then
+              echo "ERROR: No game ZIP or package.json found."
+              exit 1
+            fi
+
+            echo "Found game archive: $ZIP_FILE"
+            mkdir -p game-source
+            unzip -q "$ZIP_FILE" -d game-source
+
+            PACKAGE_FILE=$(find game-source -type f -name package.json \
+              -not -path "*/node_modules/*" | head -n 1)
+
+            if [ -z "$PACKAGE_FILE" ]; then
+              echo "ERROR: package.json not found inside the ZIP."
+              exit 1
+            fi
+
+            APP_DIR=$(dirname "$GITHUB_WORKSPACE/$PACKAGE_FILE")
+            echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install project dependencies
+        working-directory: ${{ env.APP_DIR }}
+        run: npm install
+
+      - name: Install Capacitor
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          npm install @capacitor/core@^7 @capacitor/android@^7
+          npm install --save-dev @capacitor/cli@^7
+
+      - name: Configure Android application
+        working-directory: ${{ env.APP_DIR }}
+        shell: bash
+        run: |
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.egoarena.game",
+            "appName": "EGO ARENA",
+            "webDir": "dist",
+            "server": {
+              "androidScheme": "https"
+            }
+          }
+          EOF
+
+      - name: Build web application
+        working-directory: ${{ env.APP_DIR }}
+        run: npm run build
+
+      - name: Generate Android project
+        working-directory: ${{ env.APP_DIR }}
+        run: npx cap add android
+
+      - name: Sync Android assets
+        working-directory: ${{ env.APP_DIR }}
+        run: npx cap sync android
+
+      - name: Build APK
+        working-directory: ${{ env.APP_DIR }}
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: EGO-ARENA-Android-APK
+          path: ${{ env.APP_DIR }}/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+          
